@@ -54,9 +54,6 @@ describe Bosh::AzureCloud::Cloud do
           'environment' => @azure_environment,
           'subscription_id' => @subscription_id,
           'resource_group_name' => @default_resource_group_name,
-          'tenant_id' => @tenant_id,
-          'client_id' => @client_id,
-          'client_secret' => @client_secret,
           'ssh_user' => 'vcap',
           'ssh_public_key' => @ssh_public_key,
           'default_security_group' => @default_security_group,
@@ -67,7 +64,7 @@ describe Bosh::AzureCloud::Cloud do
               'api_version' => 2
             }
           }
-        }
+        }.merge(@azure_credentials)
       }
     end
     let(:vm_properties) do

@@ -7,11 +7,10 @@ require 'tempfile'
 require 'yaml'
 
 describe 'the azure_cpi executable', azure_cpi_executable: true do
-  before(:all) do
-    @certificate = ENV.fetch('BOSH_AZURE_CERTIFICATE')
-  end
-
-  before do
+  before do |example|
+    managed_identity = @azure_credentials['credentials_source'] == Bosh::AzureCloud::Helpers::CREDENTIALS_SOURCE_MANAGED_IDENTITY
+    skip 'requires static credentials' if example.metadata[:static_auth] && managed_identity
+    skip 'requires managed identity' if example.metadata[:managed_identity_auth] && !managed_identity
     config_file.write(cloud_properties.to_yaml)
     config_file.close
   end
@@ -19,7 +18,7 @@ describe 'the azure_cpi executable', azure_cpi_executable: true do
   let(:config_file) { Tempfile.new('cloud_properties.yml') }
 
   context 'when given valid credentials' do
-    context 'when using service principal with password (client_secret)' do
+    context 'when using service principal with password (client_secret)', static_auth: true do
       let(:cloud_properties) do
         {
           'cloud' => {
@@ -28,15 +27,12 @@ describe 'the azure_cpi executable', azure_cpi_executable: true do
                 'environment' => @azure_environment,
                 'subscription_id' => @subscription_id,
                 'resource_group_name' => @default_resource_group_name,
-                'tenant_id' => @tenant_id,
-                'client_id' => @client_id,
-                'client_secret' => @client_secret,
                 'ssh_user' => 'vcap',
                 'ssh_public_key' => @ssh_public_key,
                 'default_security_group' => @default_security_group,
                 'parallel_upload_thread_num' => 16,
                 'use_managed_disks' => true
-              }
+              }.merge(@azure_credentials)
             }
           }
         }
@@ -50,7 +46,7 @@ describe 'the azure_cpi executable', azure_cpi_executable: true do
       end
     end
 
-    context 'when using service principal with certificate' do
+    context 'when using managed identity', managed_identity_auth: true do
       let(:cloud_properties) do
         {
           'cloud' => {
@@ -59,14 +55,40 @@ describe 'the azure_cpi executable', azure_cpi_executable: true do
                 'environment' => @azure_environment,
                 'subscription_id' => @subscription_id,
                 'resource_group_name' => @default_resource_group_name,
-                'tenant_id' => @tenant_id,
-                'client_id' => @client_id,
                 'ssh_user' => 'vcap',
                 'ssh_public_key' => @ssh_public_key,
                 'default_security_group' => @default_security_group,
                 'parallel_upload_thread_num' => 16,
                 'use_managed_disks' => true
-              }
+              }.merge(@azure_credentials)
+            }
+          }
+        }
+      end
+
+      it 'should call Azure management endpoint with a valid access token' do
+        result = run_cpi('method' => 'has_vm', 'arguments' => [SecureRandom.uuid.to_s], 'context' => { 'director_uuid' => 'abc123', 'vm' => { 'stemcell' => { 'api_version' => 2 } } }, 'api_version' => 2)
+        expect(result.keys).to eq(%w[result error log])
+        expect(result['result']).to be_falsey
+        expect(result['error']).to be_nil
+      end
+    end
+
+    context 'when using service principal with certificate', static_auth: true do
+      let(:cloud_properties) do
+        {
+          'cloud' => {
+            'properties' => {
+              'azure' => {
+                'environment' => @azure_environment,
+                'subscription_id' => @subscription_id,
+                'resource_group_name' => @default_resource_group_name,
+                'ssh_user' => 'vcap',
+                'ssh_public_key' => @ssh_public_key,
+                'default_security_group' => @default_security_group,
+                'parallel_upload_thread_num' => 16,
+                'use_managed_disks' => true
+              }.merge(@azure_credentials.reject { |key, _| key == 'client_secret' })
             }
           }
         }
@@ -76,9 +98,10 @@ describe 'the azure_cpi executable', azure_cpi_executable: true do
       let(:certificate_path) { "#{config_dir}/service_principal_certificate.pem" }
 
       before do
+        certificate = ENV.fetch('BOSH_AZURE_CERTIFICATE')
         FileUtils.mkdir_p(config_dir)
         File.open(certificate_path, 'wb') do |f|
-          f.write(@certificate)
+          f.write(certificate)
         end
       end
 
@@ -91,7 +114,7 @@ describe 'the azure_cpi executable', azure_cpi_executable: true do
     end
   end
 
-  context 'when given invalid credentials' do
+  context 'when given invalid credentials', static_auth: true do
     context 'when client_id is invalid' do
       let(:cloud_properties) do
         {
@@ -101,15 +124,12 @@ describe 'the azure_cpi executable', azure_cpi_executable: true do
                 'environment' => @azure_environment,
                 'subscription_id' => @subscription_id,
                 'resource_group_name' => @default_resource_group_name,
-                'tenant_id' => @tenant_id,
-                'client_id' => 'fake-client-id',
-                'client_secret' => @client_secret,
                 'ssh_user' => 'vcap',
                 'ssh_public_key' => @ssh_public_key,
                 'default_security_group' => @default_security_group,
                 'parallel_upload_thread_num' => 16,
                 'use_managed_disks' => true
-              }
+              }.merge(@azure_credentials).merge('client_id' => 'fake-client-id')
             }
           }
         }
@@ -135,15 +155,12 @@ describe 'the azure_cpi executable', azure_cpi_executable: true do
                 'environment' => @azure_environment,
                 'subscription_id' => @subscription_id,
                 'resource_group_name' => @default_resource_group_name,
-                'tenant_id' => @tenant_id,
-                'client_id' => @client_id,
-                'client_secret' => 'fake-client-secret',
                 'ssh_user' => 'vcap',
                 'ssh_public_key' => @ssh_public_key,
                 'default_security_group' => @default_security_group,
                 'parallel_upload_thread_num' => 16,
                 'use_managed_disks' => true
-              }
+              }.merge(@azure_credentials).merge('client_secret' => 'fake-client-secret')
             }
           }
         }
@@ -195,9 +212,6 @@ describe 'the azure_cpi executable', azure_cpi_executable: true do
         'environment' => @azure_environment,
         'subscription_id' => @subscription_id,
         'resource_group_name' => @default_resource_group_name,
-        'tenant_id' => @tenant_id,
-        'client_id' => @client_id,
-        'client_secret' => @client_secret,
         'ssh_user' => 'vcap',
         'ssh_public_key' => @ssh_public_key,
         'default_security_group' => @default_security_group,
@@ -208,7 +222,7 @@ describe 'the azure_cpi executable', azure_cpi_executable: true do
             'api_version' => 2
           }
         }
-      }
+      }.merge(@azure_credentials)
     end
 
     it 'merges the context into the cloud_properties' do

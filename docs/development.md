@@ -200,6 +200,50 @@ You can setup a [CI pipeline](../ci/) to run the
 and [BATs](https://github.com/cloudfoundry/bosh-acceptance-tests/tree/gocli-bats).
 It's optional for submitting a PR and required for publishing a new CPI release.
 
+### Direct integration tests
+
+> [!NOTE]
+> These tests create and delete Azure resources. Use an authorized, disposable
+> environment.
+
+**Prerequisites:** Prepare a subscription, resource group, storage account,
+virtual network and subnet, SSH public key, and uploaded stemcell. Set:
+
+- `BOSH_AZURE_ENVIRONMENT`, `BOSH_AZURE_SUBSCRIPTION_ID`, `BOSH_AZURE_LOCATION`
+- `BOSH_AZURE_DEFAULT_RESOURCE_GROUP_NAME`, `BOSH_AZURE_STORAGE_ACCOUNT_NAME`
+- `BOSH_AZURE_VNET_NAME`, `BOSH_AZURE_SUBNET_NAME`, `BOSH_AZURE_SSH_PUBLIC_KEY`
+- `BOSH_AZURE_STEMCELL_ID`
+
+Other specs may require additional settings; see the individual specs and
+[CI task](../ci/tasks/run-integration.sh).
+
+**Authentication:** Choose one:
+
+- **Static (default):** Leave `BOSH_AZURE_CREDENTIALS_SOURCE` unset or set it
+  to `static`. Set `BOSH_AZURE_TENANT_ID`, `BOSH_AZURE_CLIENT_ID`, and
+  `BOSH_AZURE_CLIENT_SECRET`. The executable certificate test also needs
+  `BOSH_AZURE_CERTIFICATE` and write access to `/var/vcap/jobs/azure_cpi/config`.
+- **Managed identity:** Run on an Azure VM or VMSS with the calling identity
+  assigned, IMDS reachable from the test process or container, and RBAC for the
+  integration resource groups, identities, and storage. Set:
+
+  ```bash
+  export BOSH_AZURE_CREDENTIALS_SOURCE=managed_identity
+  # Optional: ARM resource ID of a user-assigned identity (not its client or principal ID).
+  export BOSH_AZURE_MANAGED_IDENTITY_RESOURCE_ID="/subscriptions/.../resourceGroups/.../providers/Microsoft.ManagedIdentity/userAssignedIdentities/..."
+  ```
+
+  Omit the selector for a system-assigned identity. Managed-identity runs skip
+  static-only executable tests. Local laptops require static credentials;
+  Concourse provisioning, upload, and task entry points remain static-authenticated.
+
+**Run:** From the repository root:
+
+```bash
+cd src/bosh_azure_cpi
+bundle exec rspec spec/integration/lifecycle_spec.rb spec/integration/azure_cpi_spec.rb
+```
+
 ### Test CPI methods
 
 You can use `bosh_azure_console` to test your code changes quickly.

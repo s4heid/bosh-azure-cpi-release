@@ -6,6 +6,7 @@ require 'open3'
 require 'securerandom'
 require 'tempfile'
 require 'rspec/retry'
+require 'integration/credentials'
 
 RSpec.configure do |rspec_config|
   rspec_config.verbose_retry = true
@@ -15,9 +16,7 @@ RSpec.configure do |rspec_config|
     # CPI global configurations
     @azure_environment           = ENV.fetch('BOSH_AZURE_ENVIRONMENT')
     @subscription_id             = ENV.fetch('BOSH_AZURE_SUBSCRIPTION_ID')
-    @tenant_id                   = ENV.fetch('BOSH_AZURE_TENANT_ID')
-    @client_id                   = ENV.fetch('BOSH_AZURE_CLIENT_ID')
-    @client_secret               = ENV.fetch('BOSH_AZURE_CLIENT_SECRET')
+    @azure_credentials           = IntegrationCredentials.from_env
     @location                    = ENV.fetch('BOSH_AZURE_LOCATION')
     @ssh_public_key              = ENV.fetch('BOSH_AZURE_SSH_PUBLIC_KEY')
     @default_resource_group_name = ENV.fetch('BOSH_AZURE_DEFAULT_RESOURCE_GROUP_NAME')
@@ -42,9 +41,6 @@ RSpec.configure do |rspec_config|
       'environment' => @azure_environment,
       'location' => @location,
       'subscription_id' => @subscription_id,
-      'tenant_id' => @tenant_id,
-      'client_id' => @client_id,
-      'client_secret' => @client_secret,
       'ssh_user' => 'vcap',
       'ssh_public_key' => @ssh_public_key,
       'resource_group_name' => @default_resource_group_name,
@@ -56,7 +52,7 @@ RSpec.configure do |rspec_config|
           'api_version' => 2
         }
       }
-    }
+    }.merge(@azure_credentials)
     @azure_config = Bosh::AzureCloud::AzureConfig.new(azure_config_hash)
 
     @cloud_options = {
